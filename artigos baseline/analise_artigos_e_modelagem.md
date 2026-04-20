@@ -13,6 +13,8 @@
 | 2 | **DEFCON** — *Better Prevent than Tackle* (Kim et al.) | 2025 | Contribuição defensiva individual **contínua** (on + off-ball) | Evento + Tracking (Eredivisie 23/24–24/25) | Crédito defensivo = ΔEPV por defensor | Graph Attention Networks (GAT) |
 | 3 | **CDHMM** — *Off Ball Defensive Role and Performance* (Groom et al.) | 2026 | Avaliação off-ball em **bola parada** (escanteios) | Tracking (EPL, 4 temporadas) | Group Coverage Advantage (GCA) | Hidden Markov Model + GNN (GATv2) |
 | 4 | **Player Chemistry** (Bransen & Van Haaren) | 2020 | Química ofensiva e defensiva entre **pares** de jogadores | Evento (106 competições) | Chemistry Score (off + def) | VAEP-based + grafos |
+| 5 | **VAEP** — *Actions Speak Louder than Goals* (Decroos et al.) | 2019 | Valorização de **todas** as ações on-ball (ofensivas e defensivas) | Evento (Wyscout, várias ligas) | VAEP (Offensive e Defensive Value) | CatBoost prevendo P(score) e P(concede) |
+| 6 | **EPV** — *A framework for instantaneous expected value* (Fernández et al.) | 2021 | Decomposição do Expected Possession Value em superfícies espaciais | Evento + Tracking (EPL) | EPV Contínuo, Superfícies de Passe | CNNs (SoccerMap), Redes rasas |
 
 ---
 
@@ -93,6 +95,33 @@ O crédito defensivo é atribuído comparando o EPV **antes** e **depois** de ca
 - Mostra que a avaliação defensiva pode ser decomposta em **pares** de jogadores
 - Usa VAEP como base (variação de probabilidade de gol/conceder)
 - Menos relevante diretamente para sua proposta (foco em pares, não individual; não usa tracking)
+
+---
+
+### 2.5 VAEP — Actions Speak Louder than Goals
+
+> [!IMPORTANT]
+> Este artigo introduz o VAEP, métrica fundamental para avaliação de eventos on-ball, e reforça o GAP que a sua proposta de Pitch Control ataca perfeitamente!
+
+**Ideia central:** Avalia qualquer ação on-ball calculando o impacto dela nas chances de marcar e de sofrer um gol a curto prazo (próximas 10 ações). A variação da probabilidade de sofrer gol ($\Delta P_{concedes}$) define o "Defensive Value" da ação.
+
+**Relevância para o seu projeto:**
+- **Reforço metodológico do Gap:** Os próprios autores destacam como grande limitação da métrica: *"We only value on-the-ball actions... while defending is often more about preventing your opponent from gaining possession of the ball by clever positioning and anticipation"*. Isso legitima fortemente a sua decisão de usar Tracking Data (Pitch Control) para medir o trabalho sem bola!
+- Fornece um baseline maduro (CatBoost com labels de gols futuros) para valorar eventos se você não quiser usar Cadeias de Markov puras para o seu xT.
+
+---
+
+### 2.6 EPV — Expected Possession Value Framework
+
+> [!TIP]
+> Artigo extremamente relevante por modelar o valor da posse de forma **contínua no espaço e tempo**, usando superfícies de probabilidade derivadas de tracking data.
+
+**Ideia central:** Decompõe o valor esperado da posse (EPV) em subcomponentes (passes, conduções, chutes) usando tracking data para criar superfícies espaciais ("onde é mais valioso passar?").
+
+**Relevância para o seu projeto:**
+- **Base para a métrica PC-xT:** Eles usam conceitos como *Pitch Influence* e *Pitch Control* como variáveis espaciais fundamentais para suas redes neurais preditivas. 
+- **Valorização Instantânea e Off-ball:** O EPV avalia a "off-ball advantage" para os atacantes (zonas de alto valor que recebem passes). O seu DEI faz o exato oposto: mede a "off-ball suppression" pelos defensores!
+- **Dynamic Pressure Lines:** Introduz o conceito de linhas de pressão dinâmicas que pode enriquecer a modelagem de responsabilidade defensiva, embora o PC bruto já seja suficiente para uma primeira versão.
 
 ---
 

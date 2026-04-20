@@ -41,6 +41,8 @@ A métrica resultante — **DEI (Defensive Effectiveness Index)** — mede quant
 | **DEFCON** (Kim et al., 2025) | GAT estima ΔEPV por defensor | Evento + Tracking | Complexo (requer GNNs), menos interpretável |
 | **CDHMM** (Groom et al., 2026) | HMM infere roles defensivos em escanteios | Tracking | Limitado a set pieces. Sugere usar xT como output |
 | **Player Chemistry** (Bransen & Van Haaren, 2020) | Química defensiva entre pares via VAEP | Evento only | Foco em pares, não individual; sem tracking |
+| **VAEP** (Decroos et al., 2019) | Valoração de ações on-ball (P(score) - P(concede)) | Evento only | Só avalia on-ball. Autores citam posicionamento off-ball como limitação central |
+| **EPV** (Fernández et al., 2021) | Decomposição do EPV em superfícies espaciais | Evento + Tracking | Foco em vantagem ofensiva off-ball. Nós faremos a "supressão" defensiva off-ball |
 
 ### 3.2 Gap Identificado
 
