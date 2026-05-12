@@ -1,0 +1,11 @@
+gandula==1.0.0
+numpy
+orjson
+pandas
+matplotlib
+scikit-learn
+statsmodels
+scipy
+mplsoccer
+ipykernel
+tqdm

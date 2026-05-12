@@ -1,3 +1,9 @@
+# Dados e credenciais locais
+api_drive/
+event_data/
+tracking_data/
+credentials.json
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
