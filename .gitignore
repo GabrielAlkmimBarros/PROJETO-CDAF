@@ -4,6 +4,16 @@ event_data/
 tracking_data/
 credentials.json
 
+# Dados grandes — manter apenas local
+data/raw/
+data/events/
+data/tracking/
+data/processed/*.parquet
+data/processed/*.csv
+
+# Config local do Claude Code
+.claude/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
