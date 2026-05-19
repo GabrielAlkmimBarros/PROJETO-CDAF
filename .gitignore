@@ -10,6 +10,7 @@ data/events/
 data/tracking/
 data/processed/*.parquet
 data/processed/*.csv
+data/processed/*.npy
 
 # Config local do Claude Code
 .claude/
