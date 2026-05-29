@@ -11,6 +11,7 @@ data/tracking/
 data/processed/*.parquet
 data/processed/*.csv
 data/processed/*.npy
+data/dados_drive/*
 
 # Config local do Claude Code
 .claude/
