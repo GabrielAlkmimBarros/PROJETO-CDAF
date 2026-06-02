@@ -22,7 +22,13 @@ Métricas calculadas (uma passada, maior=melhor; sinal e orientação já corrig
   • dei_xt_only  : Σ_t ameaça_total / n_def              (ablação: valor sem posição)
   • dei_disc     : Σ_eventos xT(e)·PC_def_j_médio        (ameaça coberta, discreto)
 
-Guarda SOMA por jogador×jogo + n_soas. dei_*_per_soa = soma/n_soas (derivado na análise).
+Guarda SOMA por jogador×jogo + denominadores (n_soas, n_involved, exposure). As
+normalizações são derivadas no --merge:
+  (b) _per_soa       = dei / n_soas                  (sempre disponível)
+  (c) _per_involved  = dei / n_involved              (exige re-rodar: vem do PC)
+  (d) _per_exposure  = dei / Σ_t|Δthreat|·ctrl_j     (exige re-rodar: vem do PC)
+  (d-proxy) _per_threat = dei / dei_xt_only          (≈ proporcional ao perigo recebido;
+                          derivável de checkpoints ANTIGOS, sem re-rodar)
 player_id (id real do roster) permite agregar por jogador na temporada (player_uid
 "team:shirt" repete entre jogos).
 
@@ -61,6 +67,7 @@ TRACKING_ROOT = Path("data/dados_drive")          # universo: 259 jogos baixados
 OUTDIR = Path("results/dei_per_game")
 GAUSS, GRID = 50, (105, 68)
 MIN_FRAMES, STEP, DELTA = 75, 5, 0.6
+INVOLVE_MIN = 0.05   # (c) controle médio mínimo na zona de ameaça p/ a SOA contar como "envolvida" — CALIBRAR
 # Trava de memória: SOAs MUITO longas (raras, ex. 90s) geram tensores de dezenas
 # de GB no pitch control. Acima deste nº de frames (após downsample p/ 5fps),
 # reamostra uniformemente para limitar o pico de RAM. 200 frames ≈ 40s de jogo,
@@ -154,6 +161,8 @@ def process_game(mid, xt_grid, chains, actions):
 
     acc = defaultdict(lambda: defaultdict(float))
     n_soas_def = defaultdict(int)
+    n_involved = defaultdict(int)      # (c) SOAs em que controlou a zona de ameaça
+    expo_acc   = defaultdict(float)    # (d) Σ_t |Δthreat|·ctrl_j
     n_used = n_skip = 0
 
     for _, soa in soas.iterrows():
@@ -197,13 +206,24 @@ def process_game(mid, xt_grid, chains, actions):
         dei_pc_only = d_pc.sum(axis=(1, 2, 3))
         dei_xt_only = np.full(n_d, thr.sum() / n_d)
 
+        # ── denominadores p/ normalizações (c) e (d) ─────────────────────────
+        pcxt    = xt_g[None] * S_a                              # [T,X,Y]  (thr não-somado)
+        wsurf   = pcxt / (pcxt.sum(axis=(1, 2), keepdims=True) + 1e-9)
+        ctrl_t  = (d_pc * wsurf[None]).sum(axis=(2, 3))         # [P_def,T] controle da zona de ameaça
+        dthr    = np.diff(thr, prepend=thr[0])                 # [T]
+        involve = ctrl_t.mean(axis=1)                          # [P_def] (c) controle médio
+        expo    = np.sum(np.abs(dthr)[None] * ctrl_t, axis=1)  # [P_def] (d) ameaça que passou pela zona
+
         for j, pid in enumerate(d_ids):
             a = acc[pid]
             a["dei_full"] += float(dei_full[j])
             a["dei_supr"] += float(dei_supr[j])
             a["dei_pc_only"] += float(dei_pc_only[j])
             a["dei_xt_only"] += float(dei_xt_only[j])
-            n_soas_def[pid] += 1
+            n_soas_def[pid] += 1                       # (b)
+            expo_acc[pid]   += float(expo[j])          # (d)
+            if involve[j] >= INVOLVE_MIN:              # (c)
+                n_involved[pid] += 1
 
         # discreto (ameaça coberta)
         f2s = win_ds.drop_duplicates("frame_id").set_index("frame_id")["elapsed_seconds"].to_dict()
@@ -234,6 +254,7 @@ def process_game(mid, xt_grid, chains, actions):
             "match_id": mid, "player_uid": pid, "player_id": real_id,
             "name": name, "pos": pos, "team": team,
             "n_soas": n_soas_def[pid],
+            "n_involved": n_involved[pid], "exposure": expo_acc[pid],
             "dei_full": mets["dei_full"], "dei_supr": mets["dei_supr"],
             "dei_pc_only": mets["dei_pc_only"], "dei_xt_only": mets["dei_xt_only"],
             "dei_disc": mets["dei_disc"],
@@ -260,14 +281,43 @@ def do_merge():
           f"{full['match_id'].nunique()} jogos)")
 
     METRICS = ["dei_full", "dei_supr", "dei_pc_only", "dei_xt_only", "dei_disc"]
-    # agregação por JOGADOR na temporada (soma das métricas e das SOAs)
+    MAIN    = ["dei_full", "dei_supr"]   # alvos das normalizações (c)/(d)
+    # n_involved/exposure só existem em checkpoints da versão nova; agrega só os
+    # que estiverem presentes (robusto a parquets antigos, sem quebrar o merge).
+    extra = [c for c in ["n_involved", "exposure"] if c in full.columns]
+
+    # agregação por JOGADOR na temporada (soma das métricas e dos denominadores)
     g = full.groupby("player_id")
-    season = g[METRICS + ["n_soas"]].sum()
+    season = g[METRICS + ["n_soas"] + extra].sum()
     meta = g.agg(name=("name", "first"), pos=("pos", "last"),
                  jogos=("match_id", "nunique"))
     season = meta.join(season)
-    for mser in METRICS:
-        season[f"{mser}_per_soa"] = season[mser] / season["n_soas"].replace(0, np.nan)
+
+    # (b) ÷ SOAs enfrentadas — sempre disponível
+    for m in METRICS:
+        season[f"{m}_per_soa"] = season[m] / season["n_soas"].replace(0, np.nan)
+
+    # (d-proxy) ÷ ameaça enfrentada — dei_xt_only ≈ Σ ameaça / n_def, logo FUNCIONA
+    # nos checkpoints atuais SEM re-rodar. É a normalização "proporcional ao perigo
+    # recebido" pedida (quanto suprime vs. quanto perigo o time enfrenta).
+    threat_faced = season["dei_xt_only"].replace(0, np.nan)
+    for m in MAIN:
+        season[f"{m}_per_threat"] = season[m] / threat_faced
+
+    # (c) ÷ SOAs em que se envolveu — exige re-rodar (n_involved vem do PC)
+    if "n_involved" in season.columns:
+        for m in MAIN:
+            season[f"{m}_per_involved"] = season[m] / season["n_involved"].replace(0, np.nan)
+    # (d) ÷ exposição Σ_t|Δthreat|·ctrl_j — exige re-rodar (exposure vem do PC)
+    if "exposure" in season.columns:
+        for m in MAIN:
+            season[f"{m}_per_exposure"] = season[m] / season["exposure"].replace(0, np.nan)
+
+    if not extra:
+        print("⚠️ (c)/(d) puladas: checkpoints sem n_involved/exposure. "
+              "Para popular: limpe results/dei_per_game/ e rode de novo. "
+              "Disponíveis sem re-rodar: (b) _per_soa e (d-proxy) _per_threat.")
+
     season = season.reset_index()
     season.to_parquet(PROC / "dei_season_by_player.parquet", index=False)
     print(f"Salvo data/processed/dei_season_by_player.parquet  ({len(season)} jogadores)")
