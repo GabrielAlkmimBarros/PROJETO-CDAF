@@ -73,8 +73,13 @@ METRIC_LABELS = {
 }
 
 # ── dados ─────────────────────────────────────────────────────────────────────
+MIN_GAMES = 13   # mantém apenas jogadores com mais de 13 jogos (>13)
+
 season   = pd.read_parquet(SEASON_FILE)
+season   = season[season["jogos"] > MIN_GAMES].copy()
 outfield = season[season["pos_group"] != "GK"].copy()
+print(f"Filtro: jogos > {MIN_GAMES}  =>  {len(season)} jogadores "
+      f"(linha={len(outfield)}, GK={len(season)-len(outfield)})")
 
 # standings PL 2024-25
 PL_STANDINGS = pd.DataFrame([
@@ -131,7 +136,7 @@ def fig1_posicional():
     ax.set_xticklabels(labels, fontsize=9)
     ax.set_ylabel("dei_cont por segundo de SOA", fontsize=11)
     ax.set_title(
-        "DEI_cont por grupo posicional — PL 2024-25 (249 jogos, 455 jogadores)\n"
+        f"DEI_cont por grupo posicional — PL 2024-25 (377 jogos, jogadores com >{MIN_GAMES} jogos)\n"
         "Menos negativo = melhor contenção de ameaça",
         fontsize=11, fontweight="bold",
     )
@@ -167,7 +172,7 @@ def fig1_posicional():
 # ════════════════════════════════════════════════════════════════════════════
 def fig2_top_jogadores():
     fig, axes = plt.subplots(1, 2, figsize=(16, 7))
-    fig.suptitle("Top 15 jogadores de linha — PL 2024-25 (min 30 SOAs)",
+    fig.suptitle(f"Top 15 jogadores de linha — PL 2024-25 (>{MIN_GAMES} jogos)",
                  fontsize=13, fontweight="bold")
 
     def _barh(ax, df, col, title, color_map, xlabel):
@@ -249,7 +254,7 @@ def fig3_spearman():
 
     ax.set_title(
         "Correlação Spearman entre variantes do DEI (_per_sec)\n"
-        "Jogadores de linha, ≥30 SOAs  (* p < 0.05)",
+        f"Jogadores de linha, >{MIN_GAMES} jogos  (* p < 0.05)",
         fontsize=11, fontweight="bold",
     )
 
@@ -427,7 +432,7 @@ if __name__ == "__main__":
     fig1_posicional()
     fig2_top_jogadores()
     fig3_spearman()
-    print("  Fig 4 (split-half): carregando 249 arquivos per-SOA ...")
+    print("  Fig 4 (split-half): carregando arquivos per-SOA ...")
     fig4_split_half()
     print("  Fig 5 (validação) ...")
     fig5_validacao()

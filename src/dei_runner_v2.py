@@ -73,6 +73,7 @@ import argparse
 import gc
 import json
 import os
+import signal
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -452,6 +453,8 @@ def main():
     ap.add_argument("--min-seconds", type=float, default=0.0, help="filtro de exposição no merge")
     ap.add_argument("--cap", type=float, default=CAP, help="cap do fator contrafactual d/(1−d)")
     ap.add_argument("--games", type=str, default="", help="lista de match_ids (vírgula) p/ rodar só esses")
+    ap.add_argument("--game-timeout", type=int, default=0,
+                    help="timeout por jogo em segundos (0 = desativado). Se estourar, pula o jogo.")
     args = ap.parse_args()
 
     OUTDIR.mkdir(parents=True, exist_ok=True)
@@ -489,15 +492,35 @@ def main():
     except Exception:
         it = todo
 
+    # timeout por jogo via SIGALRM (Linux, main thread) — só com nshards=1
+    use_timeout = args.game_timeout > 0
+    if use_timeout and args.nshards > 1:
+        print(f"[shard {args.shard}] aviso: --game-timeout ignorado com nshards>1 "
+              f"(SIGALRM só funciona no processo principal de cada shard).", flush=True)
+
+    def _on_timeout(signum, frame):
+        raise TimeoutError(f"jogo excedeu {args.game_timeout}s")
+
+    if use_timeout:
+        signal.signal(signal.SIGALRM, _on_timeout)
+
     for mid in it:
+        if use_timeout:
+            signal.alarm(args.game_timeout)
         try:
             df, n_used, n_skip, n_dt_warn = process_game(mid, xt_grid, chains, actions, cap=args.cap)
             atomic_write(df, OUTDIR / f"{mid}.parquet")
             print(f"  [{args.shard}] jogo {mid}: {len(df)} linhas, "
                   f"SOAs ok={n_used} skip={n_skip} dt_warn={n_dt_warn}", flush=True)
+        except TimeoutError as exc:
+            print(f"  [{args.shard}] TIMEOUT jogo {mid}: {exc} — pulando.",
+                  file=sys.stderr, flush=True)
         except Exception as exc:
             print(f"  [{args.shard}] FALHA jogo {mid}: {type(exc).__name__}: {exc}",
                   file=sys.stderr, flush=True)
+        finally:
+            if use_timeout:
+                signal.alarm(0)   # cancela o alarme pendente
         gc.collect()
 
     print(f"[shard {args.shard}] concluído.", flush=True)
