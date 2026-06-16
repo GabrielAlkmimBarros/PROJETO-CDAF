@@ -426,6 +426,85 @@ def fig5_validacao():
     print(f"  Salvo: {out}")
 
 
+# ════════════════════════════════════════════════════════════════════════════
+# FIG 6 — Scatter DEI de equipe × xG SOFRIDO/jogo (modelo de xG próprio)
+# ════════════════════════════════════════════════════════════════════════════
+def fig6_validacao_xg():
+    xga_file = Path("data/processed/xga_team_v2.parquet")
+    if not xga_file.exists():
+        print("  Fig 6: xga_team_v2.parquet ausente — rode src/build_xg_v2.py. Pulando.")
+        return
+    xga = pd.read_parquet(xga_file)[["team", "xga_per_game"]]
+
+    all_files = sorted(PER_SOA_DIR.glob("*.parquet"))
+    per_soa = pd.concat(
+        [pd.read_parquet(f, columns=["match_id", "def_team", "dei_cont", "dei_supr_g2"])
+         for f in all_files], ignore_index=True)
+    chain_sum = per_soa.groupby(["def_team", "match_id"])[["dei_cont", "dei_supr_g2"]].mean().reset_index()
+    team_dei  = chain_sum.groupby("def_team")[["dei_cont", "dei_supr_g2"]].median().reset_index()
+    team_dei.columns = ["team", "dei_cont_med", "dei_supr_g2_med"]
+
+    merged = xga.merge(team_dei, on="team", how="inner")
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+    fig.suptitle("Validação de desfecho — DEI de equipe × xG sofrido/jogo (PL 2024-25)\n"
+                 "xG de modelo logístico próprio (distância + ângulo), ROC AUC 0.73",
+                 fontsize=12, fontweight="bold")
+
+    short = {
+        "Liverpool": "LIV", "Arsenal": "ARS", "Manchester City": "MCI",
+        "Chelsea": "CHE", "Newcastle United": "NEW", "Aston Villa": "AVL",
+        "Nottingham Forest": "NFO", "Brighton & Hove Albion": "BHA",
+        "AFC Bournemouth": "BOU", "Brentford": "BRE", "Fulham": "FUL",
+        "Crystal Palace": "CRY", "Everton": "EVE", "West Ham": "WHU",
+        "Manchester United": "MUN", "Wolverhampton Wanderers": "WOL",
+        "Tottenham Hotspur": "TOT", "Leicester City": "LEI",
+        "Ipswich Town": "IPS", "Southampton": "SOU",
+    }
+
+    def _scatter(ax, x_col, xlabel, title):
+        from scipy.stats import linregress
+        x = merged[x_col].values
+        y = merged["xga_per_game"].values
+        pt_colors = [CORAL if v > 1.8 else (GREEN if v < 1.3 else GRAY) for v in y]
+        ax.scatter(x, y, c=pt_colors, s=70, zorder=3, alpha=0.9)
+        for _, row in merged.iterrows():
+            ax.annotate(short.get(row["team"], row["team"][:3].upper()),
+                        (row[x_col], row["xga_per_game"]),
+                        xytext=(4, 4), textcoords="offset points", fontsize=7.5)
+        xf = np.linspace(x.min(), x.max(), 100)
+        slope, intercept, r, p, _ = linregress(x, y)
+        rs, ps = spearmanr(x, y)
+        ax.plot(xf, slope * xf + intercept, "--", color=BLUE, linewidth=1.5, alpha=0.7)
+        ax.set_xlabel(xlabel, fontsize=10)
+        ax.set_ylabel("xG sofrido por jogo", fontsize=10)
+        ax.set_title(title, fontsize=10, fontweight="bold")
+        ax.grid(alpha=0.2, linestyle="--")
+        ax.text(0.04, 0.92,
+                f"Pearson r={r:.3f} (p={p:.3f})\nSpearman ρ={rs:.3f} (p={ps:.3f})",
+                transform=ax.transAxes, fontsize=8.5, color=BLUE,
+                bbox=dict(boxstyle="round,pad=0.3", facecolor="#eaf4fc", edgecolor=BLUE, alpha=0.85))
+
+    _scatter(axes[0], "dei_cont_med",
+             "dei_cont mediano por chain", "dei_cont × xG sofrido/jogo")
+    _scatter(axes[1], "dei_supr_g2_med",
+             "dei_supr_g2 mediano por chain", "dei_supr_g2 × xG sofrido/jogo")
+
+    patches = [
+        mpatches.Patch(color=CORAL,  label="xGA/jogo > 1.8 (defesa frágil)"),
+        mpatches.Patch(color=GRAY,   label="xGA/jogo médio"),
+        mpatches.Patch(color=GREEN,  label="xGA/jogo < 1.3 (defesa sólida)"),
+    ]
+    fig.legend(handles=patches, loc="lower center", ncol=3, fontsize=9,
+               bbox_to_anchor=(0.5, -0.04))
+
+    plt.tight_layout()
+    out = OUTDIR / "fig6_validacao_xg.png"
+    plt.savefig(out, dpi=150, bbox_inches="tight")
+    plt.close()
+    print(f"  Salvo: {out}")
+
+
 # ── main ──────────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     print("Gerando figuras DEI v2 ...")
@@ -436,4 +515,6 @@ if __name__ == "__main__":
     fig4_split_half()
     print("  Fig 5 (validação) ...")
     fig5_validacao()
+    print("  Fig 6 (validação xG) ...")
+    fig6_validacao_xg()
     print(f"\nTodas as figuras salvas em {OUTDIR}/")
