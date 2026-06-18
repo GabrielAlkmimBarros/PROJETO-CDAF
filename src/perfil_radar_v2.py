@@ -1,27 +1,36 @@
 #!/usr/bin/env python3
-"""perfil_radar_v2.py — Perfil defensivo via radar de percentis (DEI v2).
+"""perfil_radar_v2.py — Perfil defensivo via radar (DEI v2).
 
-Transforma as métricas DEI em PERFIS de jogador: para cada defensor, um radar de
-percentis (0–100) calculados DENTRO da família posicional. Mostra *que tipo* de
-defensor o jogador é, não só "quão bom".
+Transforma as métricas DEI em PERFIS de jogador. Dois modos de normalização,
+porque respondem perguntas diferentes:
+
+  • "pct"  (padrão): percentil 0–100 DENTRO da família posicional.
+           → "Que *tipo* de defensor ele é, para a posição dele?" (estilo)
+           Compare apenas jogadores da MESMA família (zagueiro com zagueiro).
+  • "abs": min-max robusto (p01–p99) GLOBAL por eixo, sobre todos os de linha.
+           → "*Quanto* ele contribui em absoluto, vs a liga?" (magnitude)
+           Mostra que um zagueiro defende muito mais que um ponta, mas achata
+           as diferenças DENTRO de cada posição.
 
 Eixos (curados, não-redundantes — ver docs/.../perfil-radar-defensivo-design.md):
   dei_cont      controle de fluxo de ameaça (líquido)
   dei_supr_g2   supressão contrafactual (xt²)
   dei_disc_v2   cobertura no momento do evento
-(cont ⊥ disc_v2: ρ=-0.01; nenhum par > 0.85. Demais variantes são redundantes.)
 
-Percentil por família posicional (grupos pequenos fundidos):
-  CB | FB | Meio (DM+CM+AM) | Ataque (W+CF)   — população: linha, jogos > 13.
+Famílias (referência do percentil): CB | FB | Meio (DM+CM+AM) | Ataque (W+CF).
+População: jogadores de linha com jogos > 13.
 
 Saídas:
-  results/dei_percentis.parquet (+ .csv)
-  results/figures_v2/fig7_perfis_radar.png   (Huijsen + contrastes)
+  results/dei_percentis.parquet (+ .csv)   — percentis e valores absolutos escalados
+  results/figures_v2/fig7_perfis_cb.png    — 4 zagueiros contrastantes (modo pct)
+  results/figures_v2/fig8_perfis_absoluto.png — cross-posição (modo abs)
 
 Uso:
-  python src/perfil_radar_v2.py                # tabela + figura-exemplo + reliability
+  python src/perfil_radar_v2.py
   python src/perfil_radar_v2.py --no-reliability
-  # ou, no REPL:  from src.perfil_radar_v2 import plot_radar; plot_radar("Huijsen")
+  # REPL: from src.perfil_radar_v2 import plot_radar
+  #       plot_radar("Saliba")                # percentil entre CBs
+  #       plot_radar("Saliba", mode="abs")    # magnitude vs liga
 """
 from pathlib import Path
 import argparse
@@ -49,7 +58,8 @@ AXES = [
 ]
 AXIS_METRICS = [a[0] for a in AXES]                                   # *_per_sec
 RAW_METRICS  = [a[0].replace("_per_sec", "") for a in AXES]           # dei_cont, ...
-PCT_COLS     = [m + "_pct" for m in RAW_METRICS]                      # dei_cont_pct, ...
+PCT_COLS     = [m + "_pct" for m in RAW_METRICS]                      # *_pct (família)
+ABS_COLS     = [m + "_abs" for m in RAW_METRICS]                      # *_abs (global)
 
 # ── famílias posicionais (referência do percentil) ───────────────────────────
 FAMILY = {
@@ -61,7 +71,7 @@ FAM_COLORS = {"CB": "#2980b9", "FB": "#27ae60", "Meio": "#d35400", "Ataque": "#e
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# 1) Tabela de percentis
+# 1) Tabela de percentis (+ absolutos escalados)
 # ════════════════════════════════════════════════════════════════════════════
 def build_percentiles():
     season = pd.read_parquet(SEASON_FILE)
@@ -69,13 +79,19 @@ def build_percentiles():
     out["familia"] = out["pos_group"].map(FAMILY)
     out = out[out["familia"].notna()].copy()
 
-    # percentil 0–100 por ranking DENTRO da família (maior valor = maior percentil;
-    # todos os eixos são "maior = melhor", inclusive dei_cont (menos negativo = melhor))
+    # (a) percentil 0–100 DENTRO da família (maior valor = maior percentil;
+    #     todos os eixos são "maior = melhor", inclusive dei_cont)
     for col, pct in zip(AXIS_METRICS, PCT_COLS):
         out[pct] = out.groupby("familia")[col].rank(pct=True) * 100
 
+    # (b) absoluto: min-max robusto (p01–p99) GLOBAL por eixo, sobre todos de linha
+    for col, ab in zip(AXIS_METRICS, ABS_COLS):
+        lo, hi = out[col].quantile(0.01), out[col].quantile(0.99)
+        span = (hi - lo) or 1.0
+        out[ab] = ((out[col] - lo) / span).clip(0, 1) * 100
+
     keep = (["player_id", "name", "pos", "pos_group", "familia", "jogos", "n_soas"]
-            + AXIS_METRICS + PCT_COLS)
+            + AXIS_METRICS + PCT_COLS + ABS_COLS)
     table = out[keep].sort_values(["familia", "name"]).reset_index(drop=True)
 
     PERC_OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -100,13 +116,14 @@ def _find(table, q):
     return m.iloc[0]
 
 
-def plot_radar(jogador, ax=None, table=None):
-    """Desenha o radar de percentis de um jogador. Se ax=None, cria a figura."""
+def plot_radar(jogador, ax=None, table=None, mode="pct"):
+    """Radar de um jogador. mode='pct' (percentil na família) ou 'abs' (magnitude global)."""
     if table is None:
         table = pd.read_parquet(PERC_OUT)
-    row = _find(table, jogador)
+    row  = _find(table, jogador)
+    cols = PCT_COLS if mode == "pct" else ABS_COLS
 
-    vals   = [float(row[p]) for p in PCT_COLS]
+    vals   = [float(row[c]) for c in cols]
     labels = [a[1] for a in AXES]
     angles = np.linspace(0, 2 * np.pi, len(AXES), endpoint=False).tolist()
     vals_c, angles_c = vals + vals[:1], angles + angles[:1]
@@ -123,17 +140,18 @@ def plot_radar(jogador, ax=None, table=None):
 
     ax.set_xticks(angles)
     ax.set_xticklabels(labels, fontsize=8)
+    ax.tick_params(axis="x", pad=10)
     ax.set_ylim(0, 100)
     ax.set_yticks([25, 50, 75])
     ax.set_yticklabels(["25", "50", "75"], fontsize=6, color="#999")
     ax.set_rlabel_position(18)
     for ang, v in zip(angles, vals):
-        ax.text(ang, min(v + 8, 104), f"{v:.0f}", ha="center", va="center",
+        ax.text(ang, min(v + 9, 105), f"{v:.0f}", ha="center", va="center",
                 fontsize=9, fontweight="bold", color=color)
 
     ax.set_title(f"{row['name']}  ({row['pos']} · {row['familia']})\n"
                  f"{int(row['jogos'])} jogos · {int(row['n_soas'])} SOAs",
-                 fontsize=9, fontweight="bold", pad=16)
+                 fontsize=9, fontweight="bold", pad=24)
     ax.grid(alpha=0.3)
     if own:
         plt.tight_layout()
@@ -141,52 +159,43 @@ def plot_radar(jogador, ax=None, table=None):
     return ax
 
 
-def _pick_exemplars(table):
-    """Huijsen + 3 contrastes (um controle, um supressor lateral, um atacante)."""
-    picks = []
-    try:
-        picks.append(_find(table, "Huijsen")["name"])
-    except ValueError:
-        picks.append(table[table["familia"] == "CB"].nlargest(1, "dei_disc_v2_pct")["name"].iloc[0])
-    picks.append(table[table["familia"] == "Meio"].nlargest(1, "dei_cont_pct")["name"].iloc[0])
-    picks.append(table[table["familia"] == "FB"].nlargest(1, "dei_supr_g2_pct")["name"].iloc[0])
-    picks.append(table[table["familia"] == "Ataque"].nlargest(1, "dei_disc_v2_pct")["name"].iloc[0])
-    # remove duplicatas preservando ordem
+def _pick_family_contrasts(table, familia, n=4):
+    """N jogadores da mesma família com perfis distintos (extremo de cada eixo + 1 equilibrado)."""
+    fam = table[table["familia"] == familia]
+    picks = [fam.nlargest(1, c)["name"].iloc[0] for c in PCT_COLS]   # top de cada eixo
+    bal = fam.assign(_min=fam[PCT_COLS].min(axis=1))
+    picks.append(bal.nlargest(1, "_min")["name"].iloc[0])           # mais equilibrado
     seen, uniq = set(), []
     for p in picks:
         if p not in seen:
             seen.add(p); uniq.append(p)
-    return uniq
+    return uniq[:n]
 
 
-def fig_perfis(table, rel=None):
-    nomes = _pick_exemplars(table)
-    n = len(nomes)
-    ncol = 2
+def _fig_grid(table, nomes, mode, fname, title, sub, rel=None):
+    n, ncol = len(nomes), 2
     nrow = (n + ncol - 1) // ncol
-    fig, axes = plt.subplots(nrow, ncol, figsize=(5.2 * ncol, 5.2 * nrow),
+    fig, axes = plt.subplots(nrow, ncol, figsize=(5.4 * ncol, 5.6 * nrow),
                              subplot_kw=dict(polar=True))
     axes = np.array(axes).reshape(-1)
     for ax, nome in zip(axes, nomes):
-        plot_radar(nome, ax=ax, table=table)
+        plot_radar(nome, ax=ax, table=table, mode=mode)
     for ax in axes[n:]:
         ax.set_visible(False)
 
-    fig.suptitle("Perfis defensivos — radar de percentis por família posicional (PL 2024-25)",
-                 fontsize=13, fontweight="bold", y=0.99)
-    footer = ("Percentil 0–100 dentro da família (CB | FB | Meio | Ataque), jogadores de linha com >13 jogos. "
-              "Maior = melhor em todos os eixos.")
+    fig.suptitle(title, fontsize=13, fontweight="bold", y=0.99)
+    footer = sub
     if rel:
         footer += "\nConfiabilidade split-half (ρ): " + " · ".join(
             f"{m.replace('dei_','')}={mu:.2f}" for m, (mu, _sd) in rel.items())
-    fig.text(0.5, 0.01, footer, ha="center", fontsize=8, color="#555")
+    fig.text(0.5, 0.005, footer, ha="center", fontsize=8, color="#555")
 
-    plt.tight_layout(rect=[0, 0.03, 1, 0.97])
-    out = OUTDIR / "fig7_perfis_radar.png"
+    plt.subplots_adjust(hspace=0.5, wspace=0.35, top=0.91, bottom=0.08)
+    out = OUTDIR / fname
     OUTDIR.mkdir(parents=True, exist_ok=True)
     plt.savefig(out, dpi=150, bbox_inches="tight")
     plt.close()
-    print(f"  Salvo {out}  (perfis: {', '.join(nomes)})")
+    print(f"  Salvo {out}  ({', '.join(nomes)})")
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -221,8 +230,7 @@ def check_reliability(n_splits=60, min_chains=10, seed=42):
     rel = {m: (float(np.mean(v)), float(np.std(v))) for m, v in res.items()}
     print(f"  Split-half ({n_splits} splits, min {min_chains} chains):")
     for m, (mu, sd) in rel.items():
-        flag = "OK" if mu >= 0.70 else "<0.70"
-        print(f"    {m:14s} ρ={mu:.3f} ± {sd:.3f}  [{flag}]")
+        print(f"    {m:14s} ρ={mu:.3f} ± {sd:.3f}  [{'OK' if mu >= 0.70 else '<0.70'}]")
     return rel
 
 
@@ -232,10 +240,29 @@ def main():
     ap.add_argument("--no-reliability", action="store_true", help="pula o split-half")
     args = ap.parse_args()
 
-    print("Perfil defensivo (radar de percentis) ...")
+    print("Perfil defensivo (radar) ...")
     table = build_percentiles()
     rel = None if args.no_reliability else check_reliability()
-    fig_perfis(table, rel=rel)
+
+    # (1) modo PERCENTIL — contrastes DENTRO da mesma família (zagueiros)
+    cbs = _pick_family_contrasts(table, "CB")
+    _fig_grid(table, cbs, "pct", "fig7_perfis_cb.png",
+              "Perfis defensivos — zagueiros (percentil ENTRE zagueiros, PL 2024-25)",
+              "Percentil 0–100 dentro da família CB. Maior = melhor. Compara só zagueiro com zagueiro.",
+              rel=rel)
+
+    # (2) modo ABSOLUTO — cross-posição, mostra magnitude vs liga
+    cross = []
+    for q, fam in [("Huijsen", "CB"), ("Kalvin Phillips", "Meio"),
+                   ("Lewis Hall", "FB"), ("Ben Johnson", "Ataque")]:
+        try:
+            cross.append(_find(table, q)["name"])
+        except ValueError:
+            cross.append(table[table["familia"] == fam].nlargest(1, "dei_supr_g2_abs")["name"].iloc[0])
+    _fig_grid(table, cross, "abs", "fig8_perfis_absoluto.png",
+              "Magnitude defensiva ABSOLUTA — escala min-max da liga (PL 2024-25)",
+              "Eixo = posição do valor bruto _per_sec na liga (p01–p99). Mostra que zagueiro defende mais que ponta.",
+              rel=rel)
     print("Concluído.")
 
 
