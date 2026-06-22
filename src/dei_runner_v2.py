@@ -390,13 +390,26 @@ def _weighted_mode_pos(pos_series):
     return vc.index[0], float(vc.iloc[0] / vc.sum())
 
 
-def do_merge(min_seconds=0.0):
+def do_merge(min_seconds=0.0, disc_correction=True):
     files = sorted(OUTDIR.glob("*.parquet"))
     if not files:
         print("Nenhum parquet por SOA em", OUTDIR); return
     full = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
     print(f"Carregadas {len(full):,} linhas por-SOA de {full['match_id'].nunique()} jogos "
           f"({full['chain_id'].nunique()} chains, {full['player_id'].nunique()} jogadores).")
+
+    # ── correção de desfecho do dei_disc_v2 (presença ≠ sucesso) ──────────────
+    # O dei_disc credita COBERTURA do destino de eventos perigosos, não sucesso no
+    # duelo. Uma SOA que termina em GOL credita falsamente quem cobria a zona de
+    # onde saiu o gol (caso Semedo: maior disc da SOA, e foi quem furou a bola).
+    # Penalizamos invertendo o sinal do dei_disc nessas SOAs antes de agregar.
+    if disc_correction:
+        gmask = full["ended_in_goal"].astype(bool)
+        full["dei_disc_v2"] = np.where(gmask, -full["dei_disc_v2"], full["dei_disc_v2"])
+        print(f"Correção de desfecho dei_disc_v2: {int(gmask.sum())} linhas-SOA de gol "
+              f"penalizadas (sinal invertido).")
+    else:
+        print("dei_disc_v2 SEM correção de desfecho (--raw-disc).")
 
     # ── agregação por jogador-temporada ──────────────────────────────────────
     g = full.groupby("player_id")
@@ -455,11 +468,13 @@ def main():
     ap.add_argument("--games", type=str, default="", help="lista de match_ids (vírgula) p/ rodar só esses")
     ap.add_argument("--game-timeout", type=int, default=0,
                     help="timeout por jogo em segundos (0 = desativado). Se estourar, pula o jogo.")
+    ap.add_argument("--raw-disc", action="store_true",
+                    help="no merge, NÃO aplica a correção de desfecho do dei_disc_v2")
     args = ap.parse_args()
 
     OUTDIR.mkdir(parents=True, exist_ok=True)
     if args.merge:
-        do_merge(min_seconds=args.min_seconds); return
+        do_merge(min_seconds=args.min_seconds, disc_correction=not args.raw_disc); return
 
     nthr = os.environ.get("DEI_THREADS")
     if nthr:
