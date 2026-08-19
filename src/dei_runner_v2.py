@@ -286,7 +286,7 @@ def process_game(mid, xt_grid, chains, actions, cap=CAP):
         pcxt = xt_g[None] * S_a                        # [T,X,Y]
         thr = pcxt.sum(axis=(1, 2))                    # [T]
         dthr = np.diff(thr, prepend=thr[0])            # [T]
-        wsurf = pcxt / (pcxt.sum(axis=(1, 2), keepdims=True) + 1e-9)  # [T,X,Y]
+        wsurf = xt_g[None, :, :] / (xt_g.sum() + 1e-9)                # [1,X,Y] (Abordagem A: xT estático sem S_a)
         ctrl_t = (d_pc * wsurf[None]).sum(axis=(2, 3))               # [P_def,T]
 
         # ── FLUXO: dei_cont / credit / debit ──────────────────────────────────

@@ -81,7 +81,7 @@ def compute_frames(a_pc, d_pc, xt_g, t_secs, j, cap=CAP_DEFAULT):
     pcxt  = xt_g[None] * S_a                              # [T,X,Y]  superfície de AMEAÇA
     thr   = pcxt.sum(axis=(1, 2))                         # [T]
     dthr  = np.diff(thr, prepend=thr[0])                  # [T]
-    wsurf = pcxt / (pcxt.sum(axis=(1, 2), keepdims=True) + 1e-9)
+    wsurf = xt_g[None, :, :] / (xt_g.sum() + 1e-9)        # [1,X,Y]
     ctrl_t = (d_pc * wsurf[None]).sum(axis=(2, 3))        # [Nd,T]
 
     # contribuições POR FRAME do defensor j (cumsum = valor "correndo")

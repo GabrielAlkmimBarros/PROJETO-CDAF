@@ -163,7 +163,7 @@ for mid in MATCHES:
         pcxt = xt_xy[None] * a_tot
         thr = pcxt.sum(axis=(1, 2))
         dthr = np.diff(thr, prepend=thr[0])
-        wsurf = pcxt / (pcxt.sum(axis=(1, 2), keepdims=True) + 1e-9)
+        wsurf = xt_xy[None, :, :] / (xt_xy.sum() + 1e-9)
         # responsabilidade = CONTROLE ABSOLUTO do defensor (não a fração relativa
         # PC_def_j/ΣPC_def): um CF isolado, com controle ~0 na zona de ameaça,
         # contribui ~0 — elimina o artefato do atacante "responsável" por zonas vazias.

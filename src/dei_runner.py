@@ -208,7 +208,7 @@ def process_game(mid, xt_grid, chains, actions):
 
         # ── denominadores p/ normalizações (c) e (d) ─────────────────────────
         pcxt    = xt_g[None] * S_a                              # [T,X,Y]  (thr não-somado)
-        wsurf   = pcxt / (pcxt.sum(axis=(1, 2), keepdims=True) + 1e-9)
+        wsurf   = xt_g[None, :, :] / (xt_g.sum() + 1e-9)
         ctrl_t  = (d_pc * wsurf[None]).sum(axis=(2, 3))         # [P_def,T] controle da zona de ameaça
         dthr    = np.diff(thr, prepend=thr[0])                 # [T]
         involve = ctrl_t.mean(axis=1)                          # [P_def] (c) controle médio
