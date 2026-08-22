@@ -140,7 +140,7 @@ def load_raw_events(events_dir: Path, break_types: set) -> pd.DataFrame:
             home_pos = hap.get(period, True)
             attacker_positive = home_pos if home_ball else (not home_pos)
             x = ball[0]["X"] + PITCH_LENGTH / 2
-            y = ball[0]["Y"] + PITCH_WIDTH  / 2
+            y = PITCH_WIDTH / 2 - ball[0]["Y"]
             if not attacker_positive:
                 x = PITCH_LENGTH - x
                 y = PITCH_WIDTH  - y

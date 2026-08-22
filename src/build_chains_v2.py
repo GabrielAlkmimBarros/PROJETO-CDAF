@@ -134,8 +134,12 @@ def main():
     print(f"  actions_OUT_v2: {len(actions_out):,} linhas")
 
     # ── Carregar chains v1 para diagnóstico comparativo ───────────────────────
-    chains_v1 = pd.read_parquet(PROCESSED_DIR / "chains_OUT.parquet")
-    print(f"\nchains_OUT v1 carregado: {len(chains_v1):,} chains")
+    chains_v1 = None
+    try:
+        chains_v1 = pd.read_parquet(PROCESSED_DIR / "chains_OUT.parquet")
+        print(f"\nchains_OUT v1 carregado: {len(chains_v1):,} chains")
+    except FileNotFoundError:
+        print("\nchains_OUT v1 não encontrado, pulando diagnósticos comparativos.")
 
     # ── Construir chains v2 (variante COM OUT) ────────────────────────────────
     print("\n=== Construindo chains_OUT_v2 ===")
@@ -149,11 +153,12 @@ def main():
     print(f"  SOAs (τ={TAU_DEFAULT}): {soas_v2:,}")
 
     # ── Diagnósticos ──────────────────────────────────────────────────────────
-    print_duration_stats(chains_v1, chains_v2)
+    if chains_v1 is not None:
+        print_duration_stats(chains_v1, chains_v2)
 
-    target_frac   = chains_v1["is_soa"].mean()   # fração original de SOAs
-    suggested_tau = suggest_tau(chains_v2, target_frac)
-    print_delta_xt_stats(chains_v1, chains_v2, TAU_DEFAULT, target_frac, suggested_tau)
+        target_frac   = chains_v1["is_soa"].mean()   # fração original de SOAs
+        suggested_tau = suggest_tau(chains_v2, target_frac)
+        print_delta_xt_stats(chains_v1, chains_v2, TAU_DEFAULT, target_frac, suggested_tau)
 
     # Tabela de sensibilidade ao τ (v2)
     print("\n── Sensibilidade ao τ (chains v2) ──")
