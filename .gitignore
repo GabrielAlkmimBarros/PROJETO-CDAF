@@ -12,6 +12,9 @@ data/processed/*.parquet
 data/processed/*.csv
 data/processed/*.npy
 data/dados_drive/*
+results/dei_per_soa_v2old/*
+results/dei_per_game/*
+
 
 # Config local do Claude Code
 .claude/
